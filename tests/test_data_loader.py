@@ -5,7 +5,7 @@ Testes do módulo DataLoader.
 import pandas as pd
 import pytest
 
-from src.data.loader import DataLoader
+from src.data.loader import DataLoader, DeliveryDataError
 
 
 class TestDataLoader:
@@ -37,9 +37,10 @@ class TestDataLoader:
         # Criar dados brutos
         raw_data = pd.DataFrame(
             {
-                "ID": ["ENT-001", "ENT-002", "ENT-001"],  # duplicata
-                "Latitude": [-23.5505, -22.9068, None],  # nulo
+                "ID": ["ENT-001", "ENT-002", "ENT-001"],  # duplicata exata
+                "Latitude": [-23.5505, None, -23.5505],
                 "Longitude": [-46.6333, -43.1729, -46.6333],
+                "Hub_ID": ["sp", "rj", "sp"],
                 "City": ["São Paulo", "Rio de Janeiro", "São Paulo"],
                 "State": ["SP", "RJ", "SP"],
                 "Status": ["delivered", "pending", "delivered"],
@@ -52,7 +53,7 @@ class TestDataLoader:
         assert len(processed) == 2  # removal uma duplicata
 
         # Verificar tratamento de nulos
-        assert processed["longitude"].isna().sum() == 0
+        assert processed["latitude"].isna().sum() == 1
 
         # Verificar colunas normalizadas
         assert "id" in processed.columns
@@ -119,3 +120,54 @@ def test_flag_dados_de_exemplo():
     assert loader.using_sample_data is False
     loader.load_deliveries()
     assert loader.using_sample_data is True
+
+
+def _record(**kwargs):
+    return {
+        "id": "0007",
+        "city": "Joinville",
+        "state": "SC",
+        "status": "DELIVERED",
+        "hub_id": "sc",
+        **kwargs,
+    }
+
+
+def test_preserva_zero_nao_confunde_com_ausencia_e_minimiza_colunas():
+    loader = DataLoader()
+    source = pd.DataFrame([_record(weight=0, email="fixture"), _record(id="0008", weight=None)])
+    data = loader._process_dataframe(source)
+    assert list(data["id"]) == ["0007", "0008"]
+    assert list(data["status"]) == ["delivered", "delivered"]
+    assert "email" not in data
+    assert data["weight"].iloc[0] == 0
+    assert pd.isna(data["weight"].iloc[1])
+    assert data["latitude"].isna().all()
+
+
+def test_contrato_invalido_nao_resolve_conflito_arbitrariamente():
+    loader = DataLoader()
+    with pytest.raises(DeliveryDataError, match="conflitantes"):
+        loader._process_dataframe(pd.DataFrame([_record(weight=0), _record(weight=2)]))
+    with pytest.raises(DeliveryDataError, match="city"):
+        loader._process_dataframe(pd.DataFrame([{"id": "x"}]))
+    with pytest.raises(DeliveryDataError, match="latitude"):
+        loader._process_dataframe(pd.DataFrame([_record(latitude=91)]))
+    with pytest.raises(DeliveryDataError, match="lista JSON"):
+        loader._process_records({"errors": []})
+
+
+def test_api_sem_url_e_falha_nao_usam_demo(monkeypatch):
+    from src.config import settings
+
+    monkeypatch.setattr(settings, "data_api_url", None)
+    loader = DataLoader(data_source="api")
+    with pytest.raises(DeliveryDataError, match="Configure"):
+        loader.load_deliveries()
+    assert not loader.using_sample_data
+
+
+def test_fonte_vazia_e_valida_sem_trocar_por_amostra():
+    empty = DataLoader()._process_records([])
+    assert empty.empty
+    assert {"id", "weight", "latitude"} <= set(empty.columns)

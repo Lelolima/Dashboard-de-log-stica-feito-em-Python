@@ -11,15 +11,25 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import requests
 
 from src.config import settings
+from src.styles_bi import STATUS_COLORS
 from src.utils.cache_manager import cache
-from src.utils.data_validator import DataValidator
 from src.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
+REQUIRED_FIELDS = ("id", "city", "state", "hub_id", "status")
+NUMERIC_FIELDS = ("latitude", "longitude", "weight", "value")
+OPTIONAL_FIELDS = ("hub_name", *NUMERIC_FIELDS)
+VALID_STATUSES = frozenset(STATUS_COLORS)
+
+
+class DeliveryDataError(ValueError):
+    """Dados de entrega inválidos; a mensagem não inclui valores de origem."""
 
 
 class DataLoader:
@@ -31,7 +41,6 @@ class DataLoader:
     Attributes:
         data_source: Fonte de dados (local, api, database)
         cache_enabled: Se cache está habilitado
-        validator: Validador de dados
     """
 
     def __init__(
@@ -48,7 +57,6 @@ class DataLoader:
         """
         self.data_source = data_source or settings.data_source
         self.cache_enabled = cache_enabled
-        self.validator = DataValidator()
         self._cache = cache  # Usa instância global diretamente
         self.using_sample_data = False
 
@@ -69,15 +77,16 @@ class DataLoader:
             FileNotFoundError: Se arquivo local não encontrado
             requests.RequestException: Se falha na API
         """
+        self.using_sample_data = False
         logger.info("Carregando dados de entregas", source=self.data_source)
 
         if self.data_source == "local":
             return self._load_from_local()
         elif self.data_source == "api":
             return self._load_from_api()
-        else:
-            # Dados de exemplo para demonstração
+        elif self.data_source == "sample":
             return self._load_sample_data()
+        raise DeliveryDataError("Fonte não suportada; escolha local, api ou sample.")
 
     def _load_from_local(self) -> pd.DataFrame:
         """Carrega de arquivo JSON local."""
@@ -95,16 +104,11 @@ class DataLoader:
                     with open(file_path, encoding="utf-8") as f:
                         data = json.load(f)
 
-                    df = pd.DataFrame(data)
-                    logger.info("Dados carregados com sucesso", rows=len(df))
-                    return self._process_dataframe(df)
-
-                except json.JSONDecodeError as e:
-                    logger.error("Erro ao parsear JSON", path=str(file_path), error=str(e))
-                    raise
-                except Exception as e:
-                    logger.error("Erro ao carregar arquivo", path=str(file_path), error=str(e))
-                    raise
+                    return self._process_records(data)
+                except (OSError, UnicodeError, json.JSONDecodeError):
+                    raise DeliveryDataError(
+                        "Não foi possível ler o JSON local de entregas."
+                    ) from None
 
         logger.warning("Nenhum arquivo local encontrado, usando dados de exemplo")
         return self._load_sample_data()
@@ -114,26 +118,22 @@ class DataLoader:
         api_url = settings.data_api_url
 
         if not api_url:
-            logger.warning("API URL não configurada, fallback para local")
-            return self._load_from_local()
-
-        logger.info(f"Carregando dados da API: {api_url}")
+            raise DeliveryDataError("Configure a URL da API de entregas.")
 
         try:
             response = requests.get(api_url, timeout=30)
             response.raise_for_status()
             data = response.json()
+        except requests.RequestException:
+            # Não propagar URL, parâmetros, detalhes da resposta ou credenciais.
+            raise DeliveryDataError("Não foi possível obter entregas da API.") from None
+        return self._process_records(data)
 
-            df = pd.DataFrame(data)
-            logger.info("Dados da API carregados", rows=len(df))
-            return self._process_dataframe(df)
-
-        except requests.RequestException as e:
-            logger.error("Falha ao carregar da API", url=api_url, error=str(e))
-            raise
-        except json.JSONDecodeError as e:
-            logger.error("Resposta API inválida", url=api_url, error=str(e))
-            raise
+    def _process_records(self, data: Any) -> pd.DataFrame:
+        if not isinstance(data, list) or not all(isinstance(row, dict) for row in data):
+            raise DeliveryDataError("A fonte deve retornar uma lista JSON de objetos.")
+        frame = pd.DataFrame(data) if data else pd.DataFrame(columns=REQUIRED_FIELDS)
+        return self._process_dataframe(frame)
 
     def _load_sample_data(self) -> pd.DataFrame:
         """
@@ -226,32 +226,62 @@ class DataLoader:
         Returns:
             DataFrame processado
         """
-        logger.info("Processando dados", rows=len(df))
-
-        # Normalizar colunas
+        df = df.copy()
         df.columns = df.columns.str.lower().str.strip()
-
-        # Colunas obrigatórias
-        required = ["id", "latitude", "longitude", "city", "state", "hub_id"]
-        missing = [col for col in required if col not in df.columns]
-
+        if not df.columns.is_unique:
+            raise DeliveryDataError("Há colunas duplicadas depois da normalização.")
+        missing = [col for col in REQUIRED_FIELDS if col not in df.columns]
         if missing:
-            logger.warning("Colunas faltantes", columns=missing)
+            raise DeliveryDataError(f"Colunas obrigatórias ausentes: {', '.join(missing)}.")
 
-        # Tratar valores nulos
-        numeric_cols = df.select_dtypes(include=["float64", "int64"]).columns
-        df[numeric_cols] = df[numeric_cols].fillna(0)
+        # Apenas os campos utilizados pelo dashboard saem do carregador.
+        # Campos adicionais, como nomes e endereços, não seguem ao navegador.
+        df = df.reindex(columns=[*REQUIRED_FIELDS, *OPTIONAL_FIELDS]).copy()
+        for col in REQUIRED_FIELDS:
+            values = df[col]
+            if values.isna().any() or (
+                not values.map(
+                    lambda v, field=col: isinstance(v, str) or (field == "id" and type(v) is int)
+                )
+                .astype(bool)
+                .all()
+            ):
+                raise DeliveryDataError(f"Valor obrigatório inválido em {col}.")
+            df[col] = values.astype("string").str.strip()
+            if df[col].eq("").any():
+                raise DeliveryDataError(f"Valor obrigatório vazio em {col}.")
+        df["state"] = df["state"].str.upper()
+        df["status"] = df["status"].str.lower()
+        if not df["status"].isin(VALID_STATUSES).all():
+            raise DeliveryDataError("Status de entrega inválido.")
+        df["hub_name"] = df["hub_name"].where(df["hub_name"].map(lambda v: isinstance(v, str)))
+        df["hub_name"] = df["hub_name"].astype("string").str.strip().replace("", pd.NA)
+        df["hub_name"] = df["hub_name"].fillna(df["hub_id"])
 
-        # Tratar duplicatas
-        before_dedup = len(df)
-        if "id" in df.columns:
-            df = df.drop_duplicates(subset=["id"])
-            dupes = before_dedup - len(df)
-            if dupes > 0:
-                logger.info(f"Removidas {dupes} duplicatas")
+        for col, lower, upper in (
+            ("latitude", -90, 90),
+            ("longitude", -180, 180),
+            ("weight", 0, np.inf),
+            ("value", 0, np.inf),
+        ):
+            raw = df[col]
+            values = pd.to_numeric(raw, errors="coerce").astype(float)
+            invalid = raw.notna() & (
+                ~np.isfinite(values)
+                | ~values.between(lower, upper)
+                | raw.map(lambda v: isinstance(v, bool))
+            )
+            if invalid.any():
+                raise DeliveryDataError(
+                    f"Campo inválido: {col} ({int(invalid.sum())} registro(s))."
+                )
+            df[col] = values
 
-        logger.info("Dados processados", rows=len(df))
-        return df
+        unique = df.drop_duplicates()
+        if unique["id"].duplicated().any():
+            raise DeliveryDataError("Há registros conflitantes com o mesmo ID de entrega.")
+        logger.info("Dados processados", rows=len(unique), duplicates_removed=len(df) - len(unique))
+        return unique.reset_index(drop=True)
 
     def load_hubs(self) -> pd.DataFrame:
         """

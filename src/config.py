@@ -22,7 +22,7 @@ class Settings(BaseSettings):
         port: Porta do servidor
         log_level: Nível de logging (DEBUG, INFO, WARNING, ERROR)
         log_format: Formato dos logs (json, console)
-        mapbox_token: Token da API Mapbox para mapas
+        map_tiles: Habilita mosaicos públicos do mapa
         cache_type: Tipo de cache (diskcache, redis, memory)
         redis_url: URL de conexão Redis (para cache redis)
         data_source: Fonte de dados (local, api, database)
@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     log_format: Literal["json", "console"] = Field(default="json", description="Formato dos logs")
 
     # External services
-    mapbox_token: str | None = Field(default=None, description="Token API Mapbox")
+    map_tiles: bool = Field(default=False, description="Usar mosaicos públicos do OpenStreetMap")
 
     # Cache
     cache_type: Literal["diskcache", "redis", "memory"] = Field(
@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     cache_dir: str = Field(default=".cache", description="Diretório para diskcache")
 
     # Data
-    data_source: Literal["local", "api", "database"] = Field(
+    data_source: Literal["local", "api", "sample"] = Field(
         default="local", description="Fonte de dados"
     )
     data_api_url: str | None = Field(default=None, description="URL da API de dados")

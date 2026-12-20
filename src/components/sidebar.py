@@ -7,6 +7,8 @@ Inclui filtros por região, hub, status e controles.
 import dash_bootstrap_components as dbc
 from dash import html
 
+from src.styles_bi import STATUS_COLORS
+
 
 def render_sidebar(
     cities: list[str] | None = None,
@@ -76,12 +78,11 @@ def render_sidebar(
                     html.Label("Status", className="form-label fw-semibold"),
                     dbc.Checklist(
                         options=[
-                            {"label": "✅ Entregue", "value": "delivered"},
-                            {"label": "🚚 Em Trânsito", "value": "in_transit"},
-                            {"label": "⏳ Pendente", "value": "pending"},
-                            {"label": "❌ Cancelada", "value": "cancelled"},
+                            {"label": f"{style['icon']} {style['label']}", "value": status}
+                            for status, style in STATUS_COLORS.items()
+                            if status in statuses
                         ],
-                        value=["delivered", "in_transit", "pending"],
+                        value=statuses,
                         id="filter-status",
                         className="mb-3",
                         switch=True,

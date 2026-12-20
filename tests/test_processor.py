@@ -118,3 +118,23 @@ class TestDataProcessor:
         assert "longitude" in map_data.columns
         assert "city" in map_data.columns
         assert "state" in map_data.columns
+
+
+def test_peso_e_valor_sem_dados_e_mapa_sem_coordenadas():
+    df = pd.DataFrame(
+        {
+            "id": ["001", "002"],
+            "latitude": [0.0, None],
+            "longitude": [0.0, 0.0],
+            "weight": [0.0, None],
+            "value": [None, None],
+        }
+    )
+    processor = DataProcessor(df)
+    metrics = processor.calcular_metricas()
+    assert metrics["peso_total"] == 0.0
+    assert metrics["peso_medio"] == 0.0
+    assert metrics["entregas_com_peso"] == 1
+    assert metrics["valor_total"] is None
+    assert metrics["valor_medio"] is None
+    assert list(processor.get_dados_mapa()["id"]) == ["001"]

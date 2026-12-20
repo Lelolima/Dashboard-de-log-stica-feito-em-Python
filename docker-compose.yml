@@ -13,7 +13,7 @@ services:
       - DASH_HOST=0.0.0.0
       - DASH_PORT=8050
       - DASH_DEBUG=false
-      - DASH_MAPBOX_TOKEN=${DASH_MAPBOX_TOKEN:-}
+      - DASH_MAP_TILES=${DASH_MAP_TILES:-false}
       - DASH_REDIS_URL=${DASH_REDIS_URL:-redis://redis:6379/0}
       - DASH_LOG_LEVEL=INFO
     volumes:

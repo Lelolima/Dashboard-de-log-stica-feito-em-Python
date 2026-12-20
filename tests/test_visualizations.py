@@ -151,3 +151,32 @@ class TestBarChartHover:
     def test_bar_chart_vertical_hover_tem_valor(self, sample_df):
         fig = create_bar_chart(sample_df, group_by="city")
         assert "Quantidade: %{y:,}" in fig.data[0].hovertemplate
+
+
+def test_devolvida_tem_legenda_e_cor_proprias():
+    from src.components.sidebar import render_sidebar
+    from src.styles_bi import STATUS_COLORS
+
+    row = pd.DataFrame(
+        {
+            "latitude": [0.0],
+            "longitude": [0.0],
+            "id": ["001"],
+            "city": ["Joinville"],
+            "state": ["SC"],
+            "status": ["returned"],
+        }
+    )
+    mapa = create_map_chart(row)
+    assert "Devolvida" in mapa.data[0].name
+    assert mapa.data[0].customdata[0][2] == "Devolvida"
+    assert mapa.data[0].marker.color == STATUS_COLORS["returned"]["bg"]
+    mapa_alternativo = create_map_chart(row, use_tiles=True)
+    assert mapa_alternativo.data[0].name == "Devolvida"
+    assert mapa_alternativo.data[0].marker.color == STATUS_COLORS["returned"]["bg"]
+    pizza = create_pie_chart(row)
+    assert "Devolvida" in pizza.data[0].labels[0]
+    assert pizza.data[0].marker.colors[0] == STATUS_COLORS["returned"]["bg"]
+    checklist = render_sidebar(statuses=["returned"]).children[1].children[7]
+    assert checklist.value == ["returned"]
+    assert checklist.options[0]["value"] == "returned"

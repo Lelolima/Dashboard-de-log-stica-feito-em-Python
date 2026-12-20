@@ -13,6 +13,11 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+def _soma_conhecida(values: pd.Series) -> float:
+    """Não somar registros todos ausentes como zero."""
+    return values.sum(min_count=1)
+
+
 class DataProcessor:
     """
     Processador de dados para extração de métricas e filtragem.
@@ -57,13 +62,20 @@ class DataProcessor:
         # Taxa de sucesso
         taxa_sucesso = (entregas_entregues / total * 100) if total > 0 else 0
 
-        # Peso total e médio
-        peso_total = self.df["weight"].sum() if "weight" in self.df.columns else 0
-        peso_medio = self.df["weight"].mean() if "weight" in self.df.columns else 0
+        def medidas(col: str) -> tuple[float | None, float | None, int]:
+            if col not in self.df:
+                return None, None, 0
+            conhecidos = self.df[col].dropna()
+            if conhecidos.empty:
+                return None, None, 0
+            return (
+                round(float(conhecidos.sum()), 2),
+                round(float(conhecidos.mean()), 2),
+                len(conhecidos),
+            )
 
-        # Valor total e médio
-        valor_total = self.df.get("value", pd.Series([0] * len(self.df))).sum()
-        valor_medio = self.df.get("value", pd.Series([0] * len(self.df))).mean()
+        peso_total, peso_medio, entregas_com_peso = medidas("weight")
+        valor_total, valor_medio, entregas_com_valor = medidas("value")
 
         metricas = {
             "total_entregas": total,
@@ -71,11 +83,14 @@ class DataProcessor:
             "entregas_em_transito": entregas_em_transito,
             "entregas_entregues": entregas_entregues,
             "entregas_canceladas": entregas_canceladas,
+            "entregas_devolvidas": status_counts.get("returned", 0),
             "taxa_sucesso": round(taxa_sucesso, 2),
-            "peso_total": round(peso_total, 2),
-            "peso_medio": round(peso_medio, 2),
-            "valor_total": round(valor_total, 2),
-            "valor_medio": round(valor_medio, 2),
+            "peso_total": peso_total,
+            "peso_medio": peso_medio,
+            "valor_total": valor_total,
+            "valor_medio": valor_medio,
+            "entregas_com_peso": entregas_com_peso,
+            "entregas_com_valor": entregas_com_valor,
         }
 
         logger.info("Métricas calculadas", total=total, taxa_sucesso=taxa_sucesso)
@@ -89,11 +104,14 @@ class DataProcessor:
             "entregas_em_transito": 0,
             "entregas_entregues": 0,
             "entregas_canceladas": 0,
+            "entregas_devolvidas": 0,
             "taxa_sucesso": 0.0,
-            "peso_total": 0.0,
-            "peso_medio": 0.0,
-            "valor_total": 0.0,
-            "valor_medio": 0.0,
+            "peso_total": None,
+            "peso_medio": None,
+            "valor_total": None,
+            "valor_medio": None,
+            "entregas_com_peso": 0,
+            "entregas_com_valor": 0,
         }
 
     def filtrar_por_regiao(
@@ -166,8 +184,8 @@ class DataProcessor:
             .agg(
                 {
                     "id": "count",
-                    "weight": ["sum", "mean"],
-                    "value": ["sum", "mean"],
+                    "weight": [_soma_conhecida, "mean"],
+                    "value": [_soma_conhecida, "mean"],
                 }
             )
             .reset_index()
@@ -202,8 +220,8 @@ class DataProcessor:
                 {
                     "id": "count",
                     "hub_name": "first",
-                    "weight": "sum",
-                    "value": "sum",
+                    "weight": _soma_conhecida,
+                    "value": _soma_conhecida,
                 }
             )
             .reset_index()
@@ -230,8 +248,8 @@ class DataProcessor:
             .agg(
                 {
                     "id": "count",
-                    "weight": "sum",
-                    "value": "sum",
+                    "weight": _soma_conhecida,
+                    "value": _soma_conhecida,
                 }
             )
             .reset_index()
@@ -257,7 +275,7 @@ class DataProcessor:
             logger.warning("Dados de latitude/longitude não encontrados")
             return pd.DataFrame()
 
-        return self.df[available_cols].copy()
+        return self.df[available_cols].dropna(subset=["latitude", "longitude"]).copy()
 
     def get_unique_cities(self) -> list[str]:
         """Retorna lista de cidades únicas."""
@@ -276,7 +294,8 @@ class DataProcessor:
         if "hub_id" not in self.df.columns:
             return []
 
-        hubs = self.df[["hub_id", "hub_name"]].drop_duplicates()
+        hubs = self.df[["hub_id", "hub_name"]].drop_duplicates(subset=["hub_id"])
+        hubs = hubs.rename(columns={"hub_id": "id"})
         return hubs.to_dict("records")
 
     def get_unique_statuses(self) -> list[str]:

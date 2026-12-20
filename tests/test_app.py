@@ -42,3 +42,37 @@ def test_layout_sem_ids_duplicados(client):
 def test_aviso_de_dados_simulados(client):
     # Sem data/deliveries.json o loader usa dados gerados; o layout precisa avisar
     assert b"sample-data-alert" in client.get("/_dash-layout").data
+
+
+def test_dashboard_com_dados_locais_ficticios(tmp_path, monkeypatch):
+    import json
+
+    from src.config import settings
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(settings, "data_source", "local")
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    fixture = {
+        "id": "001",
+        "city": "Joinville",
+        "state": "SC",
+        "status": "delivered",
+        "hub_id": "sc",
+        "weight": None,
+        "internal_note": "FICTICIO-NAO-EXPORTAR",
+    }
+    path = data_dir / "deliveries.json"
+    path.write_text(json.dumps([fixture]), encoding="utf-8")
+    client = create_app(testing=True).server.test_client()
+    layout = client.get("/_dash-layout")
+    assert layout.status_code == 200
+    assert b"Sem dados" in layout.data
+    assert b"FICTICIO-NAO-EXPORTAR" not in layout.data
+
+    path.write_text('[{"id": "001"}]', encoding="utf-8")
+    client = create_app(testing=True).server.test_client()
+    layout = client.get("/_dash-layout")
+    assert layout.status_code == 200
+    assert b"obrigat" in layout.data
+    assert b"sample-data-alert" not in layout.data

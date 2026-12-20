@@ -144,6 +144,13 @@ STATUS_COLORS = {
         "icon": "❌",
         "label": "Cancelada",
     },
+    "returned": {
+        "bg": "#8b5cf6",
+        "bg_light": "#ede9fe",
+        "text": "#5b21b6",
+        "icon": "↩️",
+        "label": "Devolvida",
+    },
 }
 
 # ============================================

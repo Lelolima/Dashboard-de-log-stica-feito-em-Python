@@ -1,5 +1,14 @@
 # 🚚 Dashboard Logística Loggi
 
+## Demonstração animada
+
+[![Demo do contrato de qualidade das entregas. Abra para ver o diagrama.](assets/demo-qualidade-entregas.svg)](assets/demo-qualidade-entregas.svg)
+
+Prévia ilustrativa, não um painel conectado. O diagrama realça os cartões com foco ou ponteiro quando aberto em um navegador compatível; a miniatura do GitHub pode ficar estática.
+
+**Interação com o aplicativo:** após instalar as dependências da seção de execução, rode `python main.py`. Abra [127.0.0.1:8050](http://127.0.0.1:8050) e varie os filtros de entregas. O mapa usa apenas coordenadas completas; o cartão exibe a cobertura da média de peso.
+
+
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue?logo=python)](https://python.org)
 [![Dash](https://img.shields.io/badge/Dash-2.18-purple?logo=plotly)](https://dash.plotly.com)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -7,7 +16,7 @@
 
 > Dashboard enterprise para análise e monitoramento de operações logísticas em tempo real.
 
-> ⚠️ **Dados:** o repositório não traz dados reais. Sem `data/deliveries.json` (ou `DASH_DATA_SOURCE=api`), o app gera 500 entregas **simuladas** (seed fixa) e exibe um aviso na tela. "Loggi" é só o tema do projeto; não há integração com a empresa.
+> ⚠️ **Dados:** o repositório não traz dados reais. Sem `data/deliveries.json` no modo local, o app gera 500 entregas **simuladas** (seed fixa) e exibe um aviso na tela. "Loggi" é só o tema do projeto; não há integração com a empresa.
 
 ## 🎬 Demo Interativa
 
@@ -94,7 +103,7 @@ O **Dashboard Logística Loggi** é uma aplicação web profissional para visual
 
 | Funcionalidade | Descrição |
 |---------------|-----------|
-| 🗺️ **Mapa Interativo** | Visualização geográfica de entregas com Plotly + Mapbox |
+| 🗺️ **Mapa Interativo** | Visualização geográfica de entregas com Plotly, com mosaicos OpenStreetMap opcionais |
 | 📊 **KPIs em Tempo Real** | Cards com métricas principais (total, taxa de sucesso, pendentes) |
 | 📈 **Gráficos Dinâmicos** | Barras, pizza e capacidade por hub |
 | 🎛️ **Filtros Avançados** | Por estado, cidade, hub e status da entrega |
@@ -216,7 +225,9 @@ Acesse: `http://localhost:8050`
 
 ### Com Data_SOURCE Local (padrão)
 
-Coloque um JSON de entregas em `data/deliveries.json`. Se o arquivo não existir, o app usa dados de exemplo simulados e mostra um aviso.
+Coloque uma lista JSON de entregas em `data/deliveries.json`. Se o arquivo não existir no modo local, o app usa dados simulados com aviso; uma fonte inválida nunca é substituída por dados simulados.
+
+Contrato mínimo: `id`, `city`, `state`, `hub_id` e `status`. Os status aceitos são `pending`, `in_transit`, `delivered`, `cancelled` e `returned`. Envie IDs com zeros à esquerda como texto. Use `null` ou omita campos opcionais quando não souber valores: peso, valor e coordenadas ausentes não viram zero. O mapa omite entregas sem o par de coordenadas e o cartão de peso indica quantas entregas têm peso conhecido. IDs repetidos idênticos são deduplicados; conflitos ou entradas inválidas interrompem o carregamento com aviso. O dashboard só usa campos de seu contrato, mas não oferece autenticação: exponha dados reais apenas em ambiente protegido.
 
 Todas as variáveis de ambiente usam o prefixo `DASH_` (veja `.env.example` e `src/config.py`).
 
@@ -231,13 +242,13 @@ DASH_DATA_API_URL=https://sua-api.com/entregas
 
 ### Personalizando Mapas
 
-Para mapas avançados com Mapbox:
+Para mostrar o mapa sobre mosaicos públicos:
 
 ```ini
-DASH_MAPBOX_TOKEN=<seu-token>
+DASH_MAP_TILES=true
 ```
 
-Obtenha seu token em: https://account.mapbox.com/
+O mapa padrão não pede credenciais nem mosaicos. Para usar mosaicos públicos do OpenStreetMap no navegador, ative a opção acima. A configuração antiga `DASH_MAPBOX_TOKEN` deixa de ser utilizada; nenhum token é incluído na visualização. Ao ativar, o navegador solicita mosaicos a terceiros, o que pode revelar a área visualizada. Mantenha a opção desativada quando isso não for adequado.
 
 ---
 

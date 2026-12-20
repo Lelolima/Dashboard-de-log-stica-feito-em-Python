@@ -13,7 +13,7 @@ from src.components.header import render_header
 from src.components.metrics_cards import render_metrics_cards
 from src.components.sidebar import render_sidebar
 from src.config import settings
-from src.data.loader import DataLoader
+from src.data.loader import DataLoader, DeliveryDataError
 from src.data.processor import DataProcessor
 from src.utils.logger import get_logger, setup_logging
 from src.visualizations import create_bar_chart, create_map_chart, create_pie_chart
@@ -50,7 +50,15 @@ def create_app(testing: bool = False) -> dash.Dash:  # noqa: ARG001 (contrato p�
     # Carregar dados iniciais
     logger.info("Carregando dados iniciais")
     loader = DataLoader()
-    df = loader.load_deliveries()
+    try:
+        df = loader.load_deliveries()
+    except DeliveryDataError as error:
+        # Falha fechada: não mostrar KPIs sintéticos como se viessem da fonte real.
+        app.layout = dbc.Container(
+            [html.H1("Dashboard de logística"), dbc.Alert(str(error), color="danger")],
+            className="py-4",
+        )
+        return app
     processor = DataProcessor(df)
 
     # Obter opções para filtros
@@ -64,7 +72,7 @@ def create_app(testing: bool = False) -> dash.Dash:  # noqa: ARG001 (contrato p�
 
     # Criar gráficos iniciais
     logger.info("Criando gráficos enterprise")
-    initial_map = create_map_chart(processor.get_dados_mapa(), mapbox_token=settings.mapbox_token)
+    initial_map = create_map_chart(processor.get_dados_mapa(), use_tiles=settings.map_tiles)
     initial_bar_city = create_bar_chart(df, group_by="city", height=350)
     initial_pie_status = create_pie_chart(df, group_by="status", height=350)
 

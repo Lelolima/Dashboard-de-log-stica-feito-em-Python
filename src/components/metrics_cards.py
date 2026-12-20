@@ -32,9 +32,19 @@ def render_metrics_cards(metrics: dict[str, Any] | None = None) -> html.Div:
         "entregas_em_transito": 0,
         "entregas_entregues": 0,
         "taxa_sucesso": 0,
-        "peso_total": 0,
+        "peso_total": None,
     }
 
+    peso = metrics.get("peso_total")
+    peso_medio = metrics.get("peso_medio")
+    cobertura = metrics.get("entregas_com_peso", 0)
+    total = metrics.get("total_entregas", 0)
+    peso_label = "Sem dados" if peso is None else f"{peso:,.0f} kg".replace(",", ".")
+    media_label = (
+        "Nenhum peso informado"
+        if peso_medio is None
+        else f"Média: {peso_medio:.1f} kg • cobertura {cobertura}/{total}"
+    )
     cards = [
         # Card 1: Total Entregas
         dbc.Col(
@@ -180,12 +190,12 @@ def render_metrics_cards(metrics: dict[str, Any] | None = None) -> html.Div:
                             },
                         ),
                         html.H3(
-                            f"{metrics.get('peso_total', 0):,.0f} kg".replace(",", "."),
+                            peso_label,
                             className="mb-0 fw-bold",
                             style={"fontSize": "2rem", "color": "#6f42c1"},
                         ),
                         html.Small(
-                            f"Média: {metrics.get('peso_medio', 0):.1f} kg por entrega",
+                            media_label,
                             className="text-muted",
                         ),
                     ]

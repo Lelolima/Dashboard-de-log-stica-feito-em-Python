@@ -19,7 +19,7 @@ logger = get_logger(__name__)
 
 def create_map_chart(
     df: pd.DataFrame,
-    mapbox_token: str | None = None,
+    use_tiles: bool = False,
     height: int = 500,
 ) -> go.Figure:
     """
@@ -34,33 +34,22 @@ def create_map_chart(
     if df.empty or "latitude" not in df.columns or "longitude" not in df.columns:
         return _create_empty_map(height)
 
-    # Mapear cores e ícones por status
+    # O contrato de entrada e as visualizações usam a mesma taxonomia.
     df = df.copy()
+    if "status" not in df:
+        df["status"] = "unknown"
+    unknown = {"bg": "#64748b", "label": "Desconhecido", "icon": "?"}
     df["status_color"] = (
-        df.get("status", "pending")
-        .map(
-            {
-                "delivered": STATUS_COLORS["delivered"]["bg"],
-                "in_transit": STATUS_COLORS["in_transit"]["bg"],
-                "pending": STATUS_COLORS["pending"]["bg"],
-                "cancelled": STATUS_COLORS["cancelled"]["bg"],
-            }
-        )
-        .fillna(STATUS_COLORS["pending"]["bg"])
+        df["status"]
+        .map({key: config["bg"] for key, config in STATUS_COLORS.items()})
+        .fillna(unknown["bg"])
     )
-
     df["status_label"] = (
-        df.get("status", "pending")
-        .map(
-            {
-                "delivered": STATUS_COLORS["delivered"]["label"],
-                "in_transit": STATUS_COLORS["in_transit"]["label"],
-                "pending": STATUS_COLORS["pending"]["label"],
-                "cancelled": STATUS_COLORS["cancelled"]["label"],
-            }
-        )
-        .fillna("Pendente")
+        df["status"]
+        .map({key: config["label"] for key, config in STATUS_COLORS.items()})
+        .fillna(unknown["label"])
     )
+    df["status"] = df["status"].fillna("unknown")
 
     # Criar hover template customizado
     hover_template = (
@@ -70,23 +59,20 @@ def create_map_chart(
         "<extra></extra>"
     )
 
-    # Mapa com Scatter Geo (fallback sem Mapbox)
-    if mapbox_token:
-        fig = px.scatter_mapbox(
+    # A opção de mosaicos não depende de credenciais.
+    if use_tiles:
+        fig = px.scatter_map(
             df,
             lat="latitude",
             lon="longitude",
-            color="status",
-            color_discrete_map=dict(zip(df["status"], df["status_color"], strict=False)),
+            color="status_label",
+            color_discrete_map=dict(zip(df["status_label"], df["status_color"], strict=False)),
             hover_name="id",
             hover_data=["city", "state", "status_label"],
             zoom=8,
+            map_style="open-street-map",
             center={"lat": df["latitude"].mean(), "lon": df["longitude"].mean()},
             height=height,
-        )
-        fig.update_layout(
-            mapbox_style="mapbox://styles/mapbox/light-v11",
-            mapbox_accesstoken=mapbox_token,
         )
     else:
         # Scatter geo com cores customizadas
@@ -94,7 +80,7 @@ def create_map_chart(
 
         for status in df["status"].unique():
             status_df = df[df["status"] == status]
-            status_info = STATUS_COLORS.get(status, STATUS_COLORS["pending"])
+            status_info = STATUS_COLORS.get(status, unknown)
 
             fig.add_trace(
                 go.Scattergeo(
@@ -286,7 +272,7 @@ def create_pie_chart(
     grouped["label"] = grouped[group_by].map(label_map).fillna(grouped[group_by])
 
     # Cores dos status
-    color_map = {k: v["bg"] for k, v in STATUS_COLORS.items()}
+    color_map = {label_map[k]: v["bg"] for k, v in STATUS_COLORS.items()}
 
     fig = px.pie(
         grouped,

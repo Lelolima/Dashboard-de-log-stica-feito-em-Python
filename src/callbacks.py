@@ -12,6 +12,7 @@ import plotly.graph_objects as go
 from dash import Input, Output, State, callback, dcc, html
 
 from src.components.metrics_cards import render_metrics_cards
+from src.config import settings
 from src.data.loader import DataLoader
 from src.data.processor import DataProcessor
 from src.utils.logger import get_logger
@@ -69,7 +70,7 @@ def download_data(
     if not store_data or "df_json" not in store_data:
         return None
 
-    df = pd.read_json(StringIO(store_data["df_json"]))
+    df = pd.read_json(StringIO(store_data["df_json"]), dtype={"id": "string", "hub_id": "string"})
     csv_bytes = df.to_csv(index=False).encode("utf-8")
 
     return dcc.send_bytes(csv_bytes, filename="dashboard_export.csv")
@@ -111,7 +112,9 @@ def update_dashboard(
     """
     # Carregar dados
     if store_data and "df_json" in store_data:
-        df = pd.read_json(StringIO(store_data["df_json"]))
+        df = pd.read_json(
+            StringIO(store_data["df_json"]), dtype={"id": "string", "hub_id": "string"}
+        )
     else:
         loader = DataLoader()
         df = loader.load_deliveries()
@@ -143,7 +146,7 @@ def update_dashboard(
     metrics = processor.calcular_metricas()
 
     # Criar visualizações
-    map_fig = create_map_chart(processor.get_dados_mapa())
+    map_fig = create_map_chart(processor.get_dados_mapa(), use_tiles=settings.map_tiles)
     bar_city_fig = create_bar_chart(df_filtered, group_by="city", height=350)
     bar_status_fig = create_bar_chart(df_filtered, group_by="status", height=350)
     pie_status_fig = create_pie_chart(df_filtered, group_by="status", height=350)
@@ -191,14 +194,14 @@ def clear_filters(
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     """Reseta todos os filtros para valores padrão."""
     if not store_options:
-        return [], [], [], ["delivered", "in_transit", "pending"]
+        return [], [], [], []
 
     # Reseta para selecionar todos os valores
     return (
         store_options.get("states", []),
         store_options.get("cities", []),
         store_options.get("hubs", []),
-        ["delivered", "in_transit", "pending"],
+        store_options.get("statuses", []),
     )
 
 
